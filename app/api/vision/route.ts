@@ -41,6 +41,7 @@ export async function POST(request: Request) {
 
     const ai = new GoogleGenAI({
       apiKey: apiKey,
+      apiVersion: "v1beta",
     });
 
     console.log("Gemini is analysing the clothing...");
@@ -107,9 +108,30 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("Gemini image recognition error:", error);
 
+    const status =
+      error && typeof error === "object" && "status" in error
+        ? Number(error.status)
+        : undefined;
+    const cause = error instanceof Error ? error.cause : null;
+    const causeCode =
+      cause && typeof cause === "object" && "code" in cause
+        ? String(cause.code)
+        : undefined;
+
+    let message = "Unable to analyse the image. Please try again.";
+    if (status === 401 || status === 403) {
+      message = "Gemini rejected the API key. Check its access and permissions.";
+    } else if (status === 429) {
+      message = "Gemini's rate limit or quota was reached. Try again later or check your Google AI Studio quota.";
+    } else if (status === 400) {
+      message = "Gemini could not process this image. Try a different JPG, PNG or WEBP image.";
+    } else if (causeCode && ["SELF_SIGNED_CERT_IN_CHAIN", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY"].includes(causeCode)) {
+      message = "Cannot verify Gemini's HTTPS certificate. Restart the server using npm run dev.";
+    }
+
     return Response.json(
-      { error: "Unable to analyse the image" },
-      { status: 500 }
+      { error: message },
+      { status: status === 429 ? 429 : 502 }
     );
   }
 }
