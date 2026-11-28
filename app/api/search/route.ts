@@ -84,6 +84,11 @@ export async function POST(request: Request) {
 
     const result = await client.runSession({
       agent: "h/web-surfer-pro",
+      overrides: {
+        "agent.environments[kind=web].network": {
+          managed_proxy: { pool: "residential", country: "GB", sticky: true },
+        },
+      },
 
       messages: `
         You are Starlit, an autonomous fashion deal hunter.
@@ -136,7 +141,7 @@ export async function POST(request: Request) {
     console.log("Session ID:", result.id);
     console.log("Agent status:", result.status);
 
-    if (result.status !== "completed") {
+    if (result.status !== "completed" && result.status !== "idle") {
       return Response.json(
         { error: `Agent ended: ${result.status}` },
         { status: 502 }

@@ -10,6 +10,11 @@ async function main() {
 
   const result = await client.runSession({
     agent: "h/web-surfer-pro",
+    overrides: {
+      "agent.environments[kind=web].network": {
+        managed_proxy: { pool: "residential", country: "GB", sticky: true },
+      },
+    },
 
     messages: `
       Visit the official Mango UK website.
