@@ -2,8 +2,6 @@
 import { HaiAgentsClient } from "hai-agents";
 import { z } from "zod";
 
-export const runtime = "nodejs";
-
 const RequestSchema = z.object({
   query: z.string().trim().max(2000),
   image: z.string().nullable().optional(),
