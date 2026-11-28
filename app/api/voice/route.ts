@@ -85,6 +85,17 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("Voice search error:", error);
 
+    const cause = error instanceof Error ? error.cause : null;
+    if (
+      cause && typeof cause === "object" && "code" in cause &&
+      ["SELF_SIGNED_CERT_IN_CHAIN", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY"].includes(String(cause.code))
+    ) {
+      return Response.json(
+        { error: "Cannot verify ElevenLabs' HTTPS certificate. Restart the server with system CA certificates enabled." },
+        { status: 502 }
+      );
+    }
+
     return Response.json(
       { error: "Unable to process voice recording" },
       { status: 500 }
