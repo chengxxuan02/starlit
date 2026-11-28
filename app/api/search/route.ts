@@ -3,7 +3,6 @@ import { HaiAgentsClient } from "hai-agents";
 import { z } from "zod";
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
 
 const RequestSchema = z.object({
   query: z.string().trim().max(2000),
