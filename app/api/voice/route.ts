@@ -47,14 +47,22 @@ export async function POST(request: Request) {
     );
 
     if (!response.ok) {
-      console.error(
-        "ElevenLabs error:",
-        response.status,
-        await response.text()
-      );
+      const errorBody: { detail?: { status?: string } } =
+        await response.json().catch(() => ({}));
+      const errorStatus = errorBody?.detail?.status;
+      console.error("ElevenLabs transcription failed:", response.status, errorStatus);
+
+      let message = "ElevenLabs transcription failed. Please try again.";
+      if (errorStatus === "missing_permissions") {
+        message = "The ElevenLabs API key needs Speech to Text permission.";
+      } else if (response.status === 401 || response.status === 403) {
+        message = "ElevenLabs rejected the API key. Check its permissions and access restrictions.";
+      } else if (response.status === 429) {
+        message = "ElevenLabs is temporarily unavailable or the usage limit was reached. Please try again later.";
+      }
 
       return Response.json(
-        { error: "ElevenLabs transcription failed" },
+        { error: message },
         { status: 502 }
       );
     }
