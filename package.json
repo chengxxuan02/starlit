@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@elevenlabs/elevenlabs-js": "^2.80.0",
+    "@google/genai": "^3.6.1",
     "hai-agents": "^1.7.0",
     "lucide-react": "^1.83.0",
     "motion": "^14.14.0",
