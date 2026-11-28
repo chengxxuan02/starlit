@@ -1,13 +1,15 @@
 
 import { HaiAgentsClient } from "hai-agents";
 import { z } from "zod";
+import { matchesSaleFilter, saleFilters } from "../../lib/sale-filter";
 
 const RequestSchema = z.object({
   query: z.string().trim().max(2000),
   image: z.string().nullable().optional(),
   budget: z.number().positive(),
   size: z.string(),
-  saleOnly: z.boolean(),
+  saleFilter: z.enum(saleFilters).optional(),
+  saleOnly: z.boolean().optional(),
   retailers: z.array(
     z.enum([
       "Mango",
@@ -28,6 +30,7 @@ const ProductSchema = z.object({
   productUrl: z.string(),
   originalPrice: z.number().nullable(),
   salePrice: z.number(),
+  onSale: z.boolean().nullable(),
   material: z.string().nullable(),
   inStock: z.boolean().nullable(),
   similarity: z.number().min(0).max(100).nullable(),
@@ -55,9 +58,10 @@ export async function POST(request: Request) {
       query,
       budget,
       size,
-      saleOnly,
       retailers,
     } = parsed.data;
+    const saleFilter = parsed.data.saleFilter ??
+      (parsed.data.saleOnly === false ? "all" : "sale");
 
     if (!query) {
       return Response.json(
@@ -74,8 +78,8 @@ export async function POST(request: Request) {
     }
 
     const client = new HaiAgentsClient({
-    apiKey: process.env.HAI_API_KEY,
-    baseUrl: process.env.HAI_BASE_URL
+      apiKey: process.env.HAI_API_KEY,
+      baseUrl: process.env.HAI_BASE_URL
         || "https://agp.eu.hcompany.ai",
     });
 
@@ -101,13 +105,13 @@ export async function POST(request: Request) {
           query,
           budget,
           size,
-          saleOnly,
+          saleFilter,
         })}
 
         Find up to 3 relevant clothing products.
 
         Navigate the actual retailer website.
-        Explore sale collections, use search filters
+        Explore relevant collections, use search filters
         and open individual product pages.
 
         Verify:
@@ -116,6 +120,9 @@ export async function POST(request: Request) {
         - Product image URL
         - Original advertised price in GBP
         - Current price in GBP
+        - Whether the product is on sale: set onSale to true for
+          a verified discount or promotion, false only when it is
+          confirmed to be full price, and null when uncertain
         - Material composition
         - Requested size availability
         - Promotional conditions
@@ -123,8 +130,9 @@ export async function POST(request: Request) {
         Estimate style similarity from 0 to 100
         based on the customer's description.
 
-        If saleOnly is true, prioritise verified
-        discounted products.
+        For saleFilter "sale", find sale items. For "full-price",
+        find full-price items without a promotion. For "all", include
+        both sale and full-price items.
 
         Never invent products, prices or stock.
         Return null for unknown information.
@@ -164,11 +172,7 @@ export async function POST(request: Request) {
         p.salePrice <= budget &&
         p.inStock !== false
       )
-      .filter((p) =>
-        !saleOnly ||
-        (p.originalPrice !== null &&
-          p.originalPrice > p.salePrice)
-      )
+      .filter((p) => matchesSaleFilter(p, saleFilter))
       .map((p) => ({
         ...p,
         retailer,
