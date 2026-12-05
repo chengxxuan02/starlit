@@ -139,6 +139,7 @@ export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
   const [statuses, setStatuses] = useState<RetailerStatus[]>([]);
   const [busy, setBusy] = useState(false);
+  const [analysingImage, setAnalysingImage] = useState(false);
   const [demo, setDemo] = useState(false);
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState('');
@@ -153,6 +154,7 @@ export default function Home() {
   const rec = useRef<MediaRecorder | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const readingImage = useRef(false);
   const resultRef = useRef<HTMLElement>(null);
   useEffect(() => () => {
     abort.current?.abort();
@@ -160,7 +162,7 @@ export default function Home() {
   }, []);
 
   async function upload(file?: File) {
-    if (!file) return;
+    if (!file || busy || recording || transcribing || readingImage.current) return;
 
     if (
       !["image/jpeg", "image/png", "image/webp"]
@@ -175,57 +177,19 @@ export default function Home() {
       return;
     }
 
+    readingImage.current = true;
     const reader = new FileReader();
 
-    reader.onload = async () => {
+    reader.onload = () => {
+      readingImage.current = false;
       const imageData = String(reader.result);
 
       setImage(imageData);
-      setError("");
-      setBusy(true);
-
-      try {
-        const response = await fetch("/api/vision", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            image: imageData,
-            query: query,
-          }),
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(
-            data.error || "Image recognition failed"
-          );
-        }
-
-        if (typeof data.description !== "string") {
-          throw new Error("No image description returned");
-        }
-
-        setQuery((previous) =>
-          [previous, data.description]
-            .filter(Boolean)
-            .join("\n")
-        );
-
-      } catch (error) {
-        setError(
-          error instanceof Error
-            ? error.message
-            : "Unable to analyse image. Please describe it manually."
-        );
-      } finally {
-        setBusy(false);
-      }
+      void searchProducts(query, imageData);
     };
 
     reader.onerror = () => {
+      readingImage.current = false;
       setError("Unable to read image.");
     };
 
@@ -285,7 +249,12 @@ export default function Home() {
   }
   async function search(e: FormEvent) {
     e.preventDefault();
-    if (!query.trim() && !image) {
+    await searchProducts(query, image);
+  }
+
+  async function searchProducts(searchQuery: string, searchImage: string | null) {
+    if (abort.current) return;
+    if (!searchQuery.trim() && !searchImage) {
       setError('Add a description or a photo first.');
       return;
     }
@@ -307,11 +276,28 @@ export default function Home() {
     setSavedOnly(false);
     setStatuses(selectedRetailers.map(retailer => ({
       retailer,
-      status: 'searching'
+      status: searchImage ? 'queued' : 'searching',
+      message: searchImage ? 'Waiting for image analysis' : undefined
     })));
     const controller = new AbortController();
     abort.current = controller;
     try {
+      let agentQuery = searchQuery.trim();
+      if (searchImage) {
+        setAnalysingImage(true);
+        const response = await fetch('/api/vision', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: searchImage, query: searchQuery }),
+          signal: controller.signal
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(typeof data?.error === 'string' ? data.error : 'Image recognition failed.');
+        if (typeof data?.description !== 'string' || !data.description.trim()) throw new Error('No image description returned.');
+        agentQuery = [agentQuery, data.description.trim()].filter(Boolean).join('\n');
+        setAnalysingImage(false);
+        setStatuses(selectedRetailers.map(retailer => ({ retailer, status: 'searching' })));
+      }
       await Promise.allSettled(selectedRetailers.map(async retailer => {
         try {
           const res = await fetch('/api/search', {
@@ -320,8 +306,7 @@ export default function Home() {
               'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-              query,
-              image,
+              query: agentQuery,
               budget: Number(budget),
               size,
               saleFilter,
@@ -347,7 +332,12 @@ export default function Home() {
           } : s));
         }
       }));
+    } catch (e) {
+      const message = controller.signal.aborted ? 'Search cancelled.' : e instanceof Error ? e.message : 'Image analysis failed.';
+      setError(message);
+      setStatuses(old => old.map(s => ({ ...s, status: 'failed', message })));
     } finally {
+      setAnalysingImage(false);
       setBusy(false);
       abort.current = null;
     }
@@ -443,6 +433,7 @@ export default function Home() {
             <button
               type="button"
               aria-label="Remove image"
+              disabled={busy}
               onClick={() => setImage(null)}
             >×</button>
           </div>}
@@ -467,6 +458,7 @@ export default function Home() {
             <button
               type="button"
               className="outline"
+              disabled={busy || recording || transcribing}
               onClick={() => input.current?.click()}
             >＋ Photo</button>
             <button
@@ -483,7 +475,7 @@ export default function Home() {
               disabled={busy || recording || transcribing}
               type="submit"
             >
-              {busy ? 'Searching…' : 'Find my deals'}
+              {analysingImage ? 'Analysing image…' : busy ? 'Searching…' : 'Find my deals'}
               <span>↗</span>
             </button>
           </div>
